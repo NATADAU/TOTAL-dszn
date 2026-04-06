@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Объединение отчётов по нагрузке</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F5F5F3;color:#1a1a1a;min-height:100vh;padding:1.5rem;font-size:14px}
+h1{font-size:22px;font-weight:600;margin-bottom:4px}
+.sub{font-size:13px;color:#666;margin-bottom:1.5rem}
+.card{background:#fff;border:1px solid #E0E0DC;border-radius:12px;padding:1.25rem;margin-bottom:1rem}
+.drop-zone{border:2px dashed #B0B0A8;border-radius:10px;padding:2rem 1rem;text-align:center;cursor:pointer;transition:background .15s,border-color .15s;position:relative}
+.drop-zone:hover,.drop-zone.over{background:#EBF3FB;border-color:#378ADD}
+.drop-zone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop-label{font-size:14px;font-weight:600}
+.drop-hint{font-size:12px;color:#888;margin-top:4px}
+.file-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.file-item{display:flex;align-items:center;gap:10px;padding:9px 12px;background:#F5F5F3;border-radius:8px;border:1px solid #E0E0DC;font-size:13px}
+.file-icon{width:28px;height:28px;background:#B5D4F4;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#0C447C;flex-shrink:0}
+.file-name{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-meta{color:#888;font-size:12px}
+.file-remove{background:none;border:none;cursor:pointer;color:#888;font-size:18px;padding:2px 5px;border-radius:4px;line-height:1}
+.file-remove:hover{background:#FCEBEB;color:#A32D2D}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 16px;border-radius:8px;border:1px solid #C0C0BC;background:#fff;color:#1a1a1a;font-size:13px;font-weight:500;cursor:pointer;transition:background .12s}
+.btn:hover:not(:disabled){background:#F0F0EE}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:#185FA5;border-color:#185FA5;color:#fff}
+.btn-primary:hover:not(:disabled){background:#0C447C}
+.status-bar{font-size:12px;color:#888}
+.divider{height:1px;background:#E0E0DC;margin:1rem 0}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:1rem}
+.stat{background:#fff;border:1px solid #E0E0DC;border-radius:8px;padding:.75rem 1rem}
+.stat-label{font-size:11px;color:#888;margin-bottom:4px}
+.stat-val{font-size:22px;font-weight:600}
+.stat-val.sm{font-size:14px;padding-top:2px}
+
+/* Tabs */
+.tabs{display:flex;gap:0;margin-bottom:1rem;border-bottom:2px solid #E0E0DC}
+.tab{padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer;border:none;background:none;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;transition:color .12s,border-color .12s}
+.tab.active{color:#185FA5;border-bottom-color:#185FA5}
+.tab-pane{display:none}
+.tab-pane.active{display:block}
+
+.preview-wrap{overflow-x:auto;max-height:440px;overflow-y:auto;border:1px solid #E0E0DC;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:#F5F5F3;padding:8px 10px;text-align:left;font-weight:600;position:sticky;top:0;z-index:1;border-bottom:1px solid #D0D0CC;white-space:nowrap;font-size:11px;color:#555}
+td{padding:7px 10px;border-bottom:1px solid #EBEBEA;vertical-align:top}
+tr:last-child td{border-bottom:none}
+.tr-month td{background:#E6F1FB;color:#185FA5;font-weight:600;font-size:12px}
+.tr-total td{background:#EAF3DE;color:#3B6D11;font-weight:600}
+.tr-grp td{background:#fff}
+.tr-ind td{background:#FAEEDA}
+.tr-kns td{background:#EEEDFE}
+tr:hover td{filter:brightness(.97)}
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700}
+.badge-grp{background:#B5D4F4;color:#0C447C}
+.badge-ind{background:#FAC775;color:#633806}
+.badge-kns{background:#CECBF6;color:#3C3489}
+.legend{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.leg{font-size:11px;padding:2px 8px;border-radius:4px;font-weight:500}
+#resultSection{display:none}
+
+@media print {
+  body{background:#fff;padding:0.5cm}
+  .card:first-of-type,.stat-grid,.tabs,.actions,.drop-zone,.file-list,.divider{display:none!important}
+  #tab-detail{display:none!important}
+  #tab-summary{display:block!important}
+  .preview-wrap{max-height:none;overflow:visible;border:none}
+  .btn,p{display:none!important}
+  table{font-size:11px;page-break-inside:auto}
+  tr{page-break-inside:avoid}
+  th{background:#E0E0DC!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .tr-total td,.tr-grp td,.tr-ind td,.tr-kns td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #print-title{display:block!important}
+}
+#print-title{display:none;font-size:14px;font-weight:700;margin-bottom:8px;padding-bottom:6px;border-bottom:2px solid #333}
+</style>
+</head>
+<body>
+<div style="max-width:920px;margin:0 auto">
+  <h1>📊 Объединение отчётов по нагрузке</h1>
+  <p class="sub">Загрузите несколько .xlsx файлов — они объединятся в одну таблицу. Строка «Родительская группа» исключена автоматически.</p>
+
+  <div class="card">
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" multiple accept=".xlsx,.xls"/>
+      <div style="font-size:28px;margin-bottom:8px">📂</div>
+      <div class="drop-label">Перетащите файлы или нажмите для выбора</div>
+      <div class="drop-hint">.xlsx · можно выбрать сразу несколько</div>
+    </div>
+    <div class="file-list" id="fileList"></div>
+    <div class="divider"></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="mergeBtn" disabled>⚡ Объединить</button>
+      <button class="btn" id="clearBtn" disabled>✕ Очистить</button>
+      <span class="status-bar" id="statusBar">Загрузите хотя бы 1 файл</span>
+    </div>
+  </div>
+
+  <div id="resultSection">
+    <div class="stat-grid" id="statGrid"></div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="tab active" data-tab="detail">Все занятия</button>
+        <button class="tab" data-tab="summary">Итого по занятиям</button>
+      </div>
+
+      <div class="tab-pane active" id="tab-detail">
+        <div class="legend">
+          <span class="leg" style="background:#E6F1FB;color:#185FA5">■ Месяц</span>
+          <span class="leg" style="background:#fff;color:#555;border:1px solid #E0E0DC">■ ГРП</span>
+          <span class="leg" style="background:#FAEEDA;color:#633806">■ ИНД</span>
+          <span class="leg" style="background:#EEEDFE;color:#3C3489">■ КНС</span>
+          <span class="leg" style="background:#EAF3DE;color:#3B6D11">■ Итог месяца</span>
+        </div>
+        <div class="preview-wrap"><table id="detailTable"></table></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" id="exportCsvBtn" style="font-size:12px;padding:5px 12px">⬇ CSV</button>
+          <button class="btn btn-primary" id="exportXlsxBtn" style="font-size:12px;padding:5px 12px">⬇ XLSX</button>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="tab-summary">
+        <p style="font-size:12px;color:#888;margin-bottom:10px">Суммарные часы по каждому виду занятия за все загруженные месяцы.</p>
+        <div id="print-title"></div><div class="preview-wrap"><table id="summaryTable"></table></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn btn-primary" id="exportSumBtn" style="font-size:12px;padding:5px 12px">⬇ Скачать XLSX</button>
+          <button class="btn" id="printBtn" style="font-size:12px;padding:5px 12px">🖨 Печать</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const fileInput=document.getElementById('fileInput');
+const dropZone=document.getElementById('dropZone');
+const fileListEl=document.getElementById('fileList');
+const mergeBtn=document.getElementById('mergeBtn');
+const clearBtn=document.getElementById('clearBtn');
+const statusBar=document.getElementById('statusBar');
+const resultSection=document.getElementById('resultSection');
+const statGrid=document.getElementById('statGrid');
+const detailTable=document.getElementById('detailTable');
+const summaryTable=document.getElementById('summaryTable');
+
+let files=[],mergedRows=[],allReports=[],summaryData={};
+
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-'+tab.dataset.tab).classList.add('active');
+  });
+});
+
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('over')});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('over'));
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('over');addFiles([...e.dataTransfer.files])});
+fileInput.addEventListener('change',()=>{addFiles([...fileInput.files]);fileInput.value=''});
+
+function addFiles(newFiles){
+  newFiles.filter(f=>f.name.match(/\.xlsx?$/i)).forEach(f=>{
+    if(!files.find(x=>x.name===f.name&&x.size===f.size))files.push(f);
+  });
+  renderFileList();updateButtons();
+}
+
+function renderFileList(){
+  fileListEl.innerHTML='';
+  files.forEach((f,i)=>{
+    const div=document.createElement('div');div.className='file-item';
+    div.innerHTML=`<div class="file-icon">XLS</div><span class="file-name" title="${f.name}">${f.name}</span><span class="file-meta">${(f.size/1024).toFixed(0)} KB</span><button class="file-remove" data-i="${i}">×</button>`;
+    fileListEl.appendChild(div);
+  });
+  fileListEl.querySelectorAll('.file-remove').forEach(b=>b.addEventListener('click',()=>{
+    files.splice(+b.dataset.i,1);renderFileList();updateButtons();reset();
+  }));
+}
+
+function updateButtons(){
+  const has=files.length>0;
+  mergeBtn.disabled=!has;clearBtn.disabled=!has;
+  statusBar.textContent=has?`${files.length} файл(ов) выбрано`:'Загрузите хотя бы 1 файл';
+}
+
+function reset(){resultSection.style.display='none';mergedRows=[];allReports=[];summaryData={};}
+
+clearBtn.addEventListener('click',()=>{files=[];renderFileList();updateButtons();reset()});
+
+mergeBtn.addEventListener('click',async()=>{
+  mergeBtn.disabled=true;statusBar.textContent='Обработка...';
+  try{
+    allReports=await Promise.all(files.map(readReport));
+    allReports.sort((a,b)=>a.sortKey-b.sortKey);
+    buildMergedRows();
+    buildSummary();
+    renderStats();
+    renderDetailTable();
+    renderSummaryTable();
+    resultSection.style.display='block';
+    resultSection.scrollIntoView({behavior:'smooth',block:'start'});
+    statusBar.textContent=`✅ Готово! ${allReports.length} файлов объединено`;
+  }catch(e){statusBar.textContent='❌ Ошибка: '+e.message;console.error(e);}
+  mergeBtn.disabled=false;
+});
+
+function readReport(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=e=>{
+      try{
+        const wb=XLSX.read(e.target.result,{type:'array'});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:null});
+        resolve(parseReport(raw,file.name));
+      }catch(err){reject(err);}
+    };
+    reader.onerror=reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function parseReport(raw,filename){
+  const month=findMonth(raw);
+  const info=parseInfo(raw);
+  const rows=parseDetailRows(raw);
+  const m=filename.match(/(\d{2})_(\d{4})/);
+  const sortKey=m?parseInt(m[2])*100+parseInt(m[1]):9999;
+  return{month,info,rows,sortKey,filename};
+}
+
+function findMonth(raw){
+  for(const v of (raw[0]||[])){if(typeof v==='string'&&(v.includes('г.')||/20\d\d/.test(v)))return v.trim();}
+  return '—';
+}
+
+function parseInfo(raw){
+  const r2=raw[2]||[];const r3=raw[3]||[];const info={};
+  for(let i=0;i<r2.length;i++){
+    const h=String(r2[i]||'');
+    if(h.includes('Фамилия'))info.name=String(r3[i]||'—').trim();
+    if(h.includes('Дата рождения'))info.birthdate=String(r3[i]||'—').trim();
+    if(h.includes('Группа')&&!h.includes('Часы'))info.group=String(r3[i]||'—').trim();
+    if(h.includes('Часы по контракту'))info.contract=r3[i];
+    if(h.includes('Часы по табелю'))info.timesheet=r3[i];
+    if(h.includes('Разница'))info.diff=r3[i];
+  }
+  return info;
+}
+
+function parseDetailRows(raw){
+  const rows=[];
+  for(let i=8;i<raw.length;i++){
+    const r=raw[i];
+    if(!r||!r.some(v=>v!=null))continue;
+    const tip=String(r[0]||'').trim();
+    const vid=String(r[1]||'').trim();
+    const ped=String(r[2]||'').trim();
+    const isTotal=tip.toLowerCase().includes('итог');
+    // Исключаем "Родительская группа"
+    if(!isTotal && vid.toLowerCase().includes('родительская'))continue;
+    const nums=r.filter(v=>typeof v==='number').slice(-2);
+    rows.push({tip,vid,ped,mins:nums[0]??null,hours:nums[1]??null,isTotal});
+  }
+  return rows;
+}
+
+function buildMergedRows(){
+  mergedRows=[];
+  allReports.forEach(rep=>{
+    mergedRows.push({type:'month',month:rep.month,info:rep.info});
+    rep.rows.forEach(r=>mergedRows.push({type:'row',...r}));
+  });
+}
+
+function buildSummary(){
+  const months=allReports.map(r=>r.month);
+  const vidMap={};
+  allReports.forEach(rep=>{
+    rep.rows.filter(r=>!r.isTotal).forEach(r=>{
+      const key=r.tip+'|'+r.vid;
+      if(!vidMap[key])vidMap[key]={tip:r.tip,vid:r.vid,ped:r.ped,byMonth:{}};
+      vidMap[key].byMonth[rep.month]=(vidMap[key].byMonth[rep.month]||0)+(r.hours||0);
+    });
+  });
+  summaryData={months,vidMap};
+}
+
+function renderStats(){
+  const totalHours=allReports.reduce((s,r)=>{
+    // Пересчитываем итог без родительской группы
+    return s+r.rows.filter(x=>!x.isTotal).reduce((a,b)=>a+(b.hours||0),0);
+  },0);
+  const name=allReports[0]?.info?.name||'—';
+  const totalRows=allReports.reduce((s,r)=>s+r.rows.filter(x=>!x.isTotal).length,0);
+  const months=allReports.map(r=>r.month).join(', ');
+
+  statGrid.innerHTML=`
+    <div class="stat"><div class="stat-label">Ребёнок</div><div class="stat-val sm">${name}</div></div>
+    <div class="stat"><div class="stat-label">Файлов</div><div class="stat-val">${allReports.length}</div></div>
+    <div class="stat"><div class="stat-label">Строк занятий</div><div class="stat-val">${totalRows}</div></div>
+    <div class="stat"><div class="stat-label">Часов итого</div><div class="stat-val">${totalHours}</div></div>
+    <div class="stat" style="grid-column:1/-1"><div class="stat-label">Месяцы</div><div class="stat-val sm">${months}</div></div>
+  `;
+}
+
+function renderDetailTable(){
+  detailTable.innerHTML='';
+  const thead=detailTable.createTHead();
+  const hr=thead.insertRow();
+  ['Месяц','Тип','Вид занятия','Педагог / Группа №','Мин','Часы'].forEach(h=>{
+    const th=document.createElement('th');th.textContent=h;hr.appendChild(th);
+  });
+  const tbody=detailTable.createTBody();
+  let curMonth='';
+  mergedRows.forEach(r=>{
+    if(r.type==='month'){
+      curMonth=r.month;
+      const tr=tbody.insertRow();tr.className='tr-month';
+      const i=r.info;
+      const parts=[`📅 ${r.month}`];
+      if(i.name&&i.name!=='—')parts.push(i.name);
+      if(i.group&&i.group!=='—')parts.push('Группа '+i.group);
+      if(i.timesheet!=null)parts.push('Табель: '+i.timesheet+' ч');
+      if(i.contract!=null)parts.push('Контракт: '+i.contract+' ч');
+      tr.innerHTML=`<td colspan="6">${parts.join(' · ')}</td>`;
+    } else {
+      const tr=tbody.insertRow();
+      tr.className=r.isTotal?'tr-total':r.tip==='ГРП'?'tr-grp':r.tip==='ИНД'?'tr-ind':r.tip==='КНС'?'tr-kns':'tr-grp';
+      let badge='';
+      if(!r.isTotal){
+        if(r.tip==='ГРП')badge='<span class="badge badge-grp">ГРП</span>';
+        else if(r.tip==='ИНД')badge='<span class="badge badge-ind">ИНД</span>';
+        else if(r.tip==='КНС')badge='<span class="badge badge-kns">КНС</span>';
+      }
+      [curMonth,badge,r.vid||'',r.ped||'',r.mins!=null?r.mins:'',r.hours!=null?r.hours:''].forEach((v,ci)=>{
+        const td=tr.insertCell();
+        if(ci===1)td.innerHTML=v;else td.textContent=v;
+        if(ci>=4){td.style.textAlign='center';td.style.fontWeight='600';}
+      });
+    }
+  });
+}
+
+function renderSummaryTable(){
+  const {months,vidMap}=summaryData;
+  summaryTable.innerHTML='';
+  const thead=summaryTable.createTHead();
+  const hr=thead.insertRow();
+  ['Тип','Вид занятия','Педагог',...months,'Итого ч'].forEach((h,ci)=>{
+    const th=document.createElement('th');th.textContent=h;
+    if(ci>=3)th.style.textAlign='center';
+    hr.appendChild(th);
+  });
+  const tbody=summaryTable.createTBody();
+  const monthTotals={};months.forEach(m=>{monthTotals[m]=0});
+  let grand=0;
+
+  Object.values(vidMap).forEach(({tip,vid,ped,byMonth})=>{
+    const tr=tbody.insertRow();
+    tr.className=tip==='ГРП'?'tr-grp':tip==='ИНД'?'tr-ind':tip==='КНС'?'tr-kns':'';
+    let rowTotal=0;
+    const vals=[tip,vid,ped];
+    months.forEach(m=>{
+      const h=byMonth[m]||0;rowTotal+=h;monthTotals[m]+=h;
+      vals.push(h||'—');
+    });
+    vals.push(rowTotal);grand+=rowTotal;
+    vals.forEach((v,ci)=>{
+      const td=tr.insertCell();td.textContent=v;
+      if(ci>=3){td.style.textAlign='center';td.style.fontWeight='600';}
+    });
+  });
+
+  // Итоговая строка
+  const tr=tbody.insertRow();tr.className='tr-total';
+  ['','Итого','',...months.map(m=>monthTotals[m]),grand].forEach((v,ci)=>{
+    const td=tr.insertCell();td.textContent=v;
+    if(ci>=3){td.style.textAlign='center';td.style.fontWeight='700';}
+  });
+
+  // Строка рублей (итого * 3000)
+  const RATE=3000;
+  const trRub=tbody.insertRow();
+  trRub.style.background='#FFF9E6';
+  trRub.style.borderTop='2px solid #E0C040';
+  const fmt=n=>n.toLocaleString('ru-RU')+'₽';
+  ['','Сумма (×3000 ₽)','',...months.map(m=>fmt(monthTotals[m]*RATE)),fmt(grand*RATE)].forEach((v,ci)=>{
+    const td=trRub.insertCell();
+    td.textContent=v;
+    td.style.fontWeight='700';
+    td.style.color='#7A5800';
+    if(ci>=3){td.style.textAlign='center';}
+    if(ci===1){td.style.fontStyle='italic';}
+  });
+}
+
+document.getElementById('exportCsvBtn').addEventListener('click',()=>{
+  const rows=[['Месяц','Тип','Вид занятия','Педагог / Группа №','Мин','Часы']];
+  let cur='';
+  mergedRows.forEach(r=>{
+    if(r.type==='month'){cur=r.month;}
+    else rows.push([cur,r.tip,r.vid,r.ped,r.mins??'',r.hours??'']);
+  });
+  const csv=rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  dl('\uFEFF'+csv,'сводный_отчёт.csv','text/csv;charset=utf-8');
+});
+
+document.getElementById('exportXlsxBtn').addEventListener('click',()=>{
+  const rows=[['Месяц','Тип','Вид занятия','Педагог / Группа №','Мин','Часы']];
+  let cur='';
+  mergedRows.forEach(r=>{
+    if(r.type==='month'){cur=r.month;}
+    else rows.push([cur,r.tip||'',r.vid||'',r.ped||'',r.mins??'',r.hours??'']);
+  });
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:16},{wch:6},{wch:26},{wch:26},{wch:6},{wch:6}];
+  XLSX.utils.book_append_sheet(wb,'Все занятия',ws);
+  XLSX.writeFile(wb,'сводный_отчёт.xlsx');
+});
+
+document.getElementById('exportSumBtn').addEventListener('click',()=>{
+  const {months,vidMap}=summaryData;
+  const header=['Тип','Вид занятия','Педагог',...months,'Итого ч'];
+  const rows=[header];
+  const mTotals={};months.forEach(m=>{mTotals[m]=0});
+  let grand=0;
+  Object.values(vidMap).forEach(({tip,vid,ped,byMonth})=>{
+    let rt=0;const row=[tip,vid,ped];
+    months.forEach(m=>{const h=byMonth[m]||0;rt+=h;mTotals[m]+=h;row.push(h||0)});
+    row.push(rt);grand+=rt;rows.push(row);
+  });
+  rows.push(['','Итого','',...months.map(m=>mTotals[m]),grand]);
+  rows.push(['','Сумма (×3000 ₽)','',...months.map(m=>mTotals[m]*3000),grand*3000]);
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:6},{wch:26},{wch:22},...months.map(()=>({wch:14})),{wch:10}];
+  XLSX.utils.book_append_sheet(wb,'Итого по занятиям',ws);
+  XLSX.writeFile(wb,'итого_по_занятиям.xlsx');
+});
+
+
+document.getElementById('printBtn').addEventListener('click',()=>{
+  const name=allReports[0]?.info?.name||'';
+  const months=allReports.map(r=>r.month).join(', ');
+  document.getElementById('print-title').textContent='Итого по нагрузке: '+name+(months?' | '+months:'');
+  window.print();
+});
+
+function dl(content,filename,type){
+  const blob=new Blob([content],{type});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=filename;document.body.appendChild(a);a.click();document.body.removeChild(a);
+}
+</script>
+</body>
+</html>
